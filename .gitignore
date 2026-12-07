@@ -11,6 +11,7 @@ zzzz/*
 
 logs/
 
+**/.ipynb_checkpoints/
 
 # secret varialbles
 config.toml
