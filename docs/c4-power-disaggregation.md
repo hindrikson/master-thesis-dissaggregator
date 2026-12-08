@@ -23,7 +23,7 @@ The **DISS Power Disaggregator** turns official, national/annual electricity sta
 1. **Spatial disaggregation** — annual electricity consumption per economic sector (88 WZ branches; 29 assigned to industry, 58 to CTS, WZ 35 to neither) and per district (400 `regional_id`s). Private households and EVs are disaggregated spatially from bottom-up district data.
 2. **Temporal disaggregation** — 15-minute (or 10-minute for EVs) load time series per district and per sector/branch.
 
-It is a batch, file-based Python system: inputs are CSV/XLSX/NetCDF files plus the OpenFFE API; outputs and intermediate results are cached as CSV files.
+It is a batch, file-based Python system: inputs are CSV/XLSX/NetCDF files plus the [OpenFFE API](power-input-data-inventory.md#2-opendata-openffe-tables-used-for-power); outputs and intermediate results are cached as CSV files.
 
 ### 1.2 Context diagram
 
@@ -53,10 +53,10 @@ The four external sources are grouped into one node here; §1.3 lists each sourc
 |---|---|---|
 | Analyst / model user | Person | Selects `year`, `sector` (`cts`/`industry`), `energy_carrier` (`power`), `self_generation`, EV scenario; runs entry scripts or notebooks. |
 | DISS Power Disaggregator | Software system | Implements spatial and temporal allocation, efficiency/activity effects, caching, validation. |
-| OpenFFE API | External system | `demandregio_spatial` tables: `id_spatial=15` JEVI industry consumption by district (2003–2017); `id_spatial=18` historical employees (≤2018); `id_spatial=27` future employees (2018–2035); `id_spatial=55` household electricity by size (1990–2060); income per capita. |
-| GENESIS UGR 85121 | External data source | National final-energy use per production range (48) and carrier, 2000–2020, snapshot `data/raw/dimensionless/ugr_2000to2020.csv`. |
-| KBA / UGR EV statistics | External data source | Registered EVs per district, commercial shares, average km, EV stock scenarios, UGR mobility electricity. |
-| Static model inputs | External data source | VDEW power SLPs, decomposition factors, efficiency enhancement rates, activity drivers, EV charging profiles, regional AGS change tables. |
+| OpenFFE API | External system | `demandregio_spatial` tables: `id_spatial=15` [JEVI industry consumption](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) by district (2003–2017); `id_spatial=18` [historical employees](power-input-data-inventory.md#23-table-18--historical-employees-by-district-and-wz) (≤2018); `id_spatial=27` [future employees](power-input-data-inventory.md#24-table-27--future-employees-by-district-and-wz) (2018–2035); `id_spatial=55` [household electricity](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size) by size (1990–2060); [income per capita](power-input-data-inventory.md#26-table-45--disposable-income-per-capita). |
+| GENESIS UGR 85121 | External data source | National final-energy use per production range (48) and carrier, 2000–2020, snapshot [`data/raw/dimensionless/ugr_2000to2020.csv`](power-input-data-inventory.md#12-ugr_2000to2020csv). |
+| KBA / UGR EV statistics | External data source | [Registered EVs per district](power-input-data-inventory.md#110-ev--historical-registrations), [commercial shares](power-input-data-inventory.md#111-ev--commercial-vehicle-share), [average km](power-input-data-inventory.md#112-ev--average-mileage), [EV stock scenarios](power-input-data-inventory.md#113-ev--kba_2-scenarios), [UGR mobility electricity](power-input-data-inventory.md#114-ev--ugr-mobility-consumption). |
+| Static model inputs | External data source | [VDEW power SLPs](power-input-data-inventory.md#17-vdew-power-load-profiles), [decomposition factors](power-input-data-inventory.md#15-decomposition_factorsxlsx), [efficiency enhancement rates](power-input-data-inventory.md#16-efficiency_enhancement_rates_applicationsxlsx), [activity drivers](power-input-data-inventory.md#14-activity_driversxlsx), [EV charging profiles](power-input-data-inventory.md#115-ev--charging-profiles), [regional AGS change tables](power-input-data-inventory.md#18-regional-ags-change-files). |
 | Model data store | Data store | `data/raw` (immutable inputs), `data/api_cache` (API responses), `data/processed` (derived intermediates), `data/output` (final pipeline outputs). |
 | Downstream consumer | Person/system | Reads output CSVs or imports pipeline functions in notebooks (`comparison.ipynb`, `evaluation.ipynb`). |
 
@@ -88,7 +88,7 @@ C4Container
     Rel(processing, config, "reads")
 ```
 
-The diagram focuses on the application layers. The data stores (`data/raw`, `data/api_cache`, `data/processed`, `data/output`) and the OpenFFE API are listed in Table 2.2 and §5.
+The diagram focuses on the application layers. The data stores (`data/raw`, `data/api_cache`, `data/processed`, `data/output`) and the [OpenFFE API](power-input-data-inventory.md#2-opendata-openffe-tables-used-for-power) are listed in Table 2.2 and §5.
 
 ### 2.2 Container responsibilities
 
@@ -97,7 +97,7 @@ The diagram focuses on the application layers. The data stores (`data/raw`, `dat
 | Entry points | `src/execution/`, `generate_regional_ts.py`, `test.py`, `*.ipynb` | Select parameters and invoke pipelines; produce thesis figures/tables. | `execution_consumption.main`, `execution_application.main`, `execution_temporal.main`, `execution_ev.main`, `generate_regional_ts.py` |
 | Pipeline layer | `src/pipeline/` | Use-case orchestration, caching, input validation, sanity checks. | `get_consumption_data`, `disagg_applications_efficiency_factor`, `disaggregate_temporal`, `temporal_disaggregation_households_slp`, `electric_vehicle_consumption_by_regional_id`, `electric_vehicle_consumption_by_region_id_and_temporal_resolution` |
 | Data-processing layer | `src/data_processing/` | Algorithms: UGR resolution, iterative regional fitting, application shares, efficiency, SLP generation, EV stock/consumption, household extraction. | `get_ugr_data_ranges`, `resolve_ugr_industry_sector_ranges_by_employees`, `calculate_iteratively_industry_regional_consumption`, `dissaggregate_for_applications`, `apply_efficiency_factor`, `disaggregate_temporal_industry`, `disaggregate_temporal_power_CTS`, `get_CTS_power_slp` |
-| Data-access layer | `src/data_access/` | Read/write CSV/XLSX caches; call OpenFFE; hide file formats. | `load_raw_ugr_data`, `load_decomposition_factors_power`, `load_power_load_profile`, `load_consumption_data_cache`, `get_manufacturing_energy_consumption`, `get_historical_employees`, `get_future_employees`, `get_power_consumption_by_HH_size` |
+| Data-access layer | `src/data_access/` | Read/write CSV/XLSX caches; call [OpenFFE](power-input-data-inventory.md#2-opendata-openffe-tables-used-for-power); hide file formats. | `load_raw_ugr_data`, `load_decomposition_factors_power`, `load_power_load_profile`, `load_consumption_data_cache`, `get_manufacturing_energy_consumption`, `get_historical_employees`, `get_future_employees`, `get_power_consumption_by_HH_size` |
 | Configuration | `src/configs/` | Cache paths/file patterns, year bounds, mappings (WZ↔CTS/industry, WZ↔SLP, state codes), factor tables. | `load_config`, `base_config.yaml`, `mappings.py`, `data.py` |
 | Utilities | `src/utils/` | Cross-cutting helpers. | `fix_region_id`, `create_weekday_workday_holiday_mask`, `get_15min_intervals_per_year`, `translate_application_columns` |
 | Raw data store | `data/raw/` | Immutable external inputs. | — |
@@ -161,19 +161,19 @@ Both `pipe_consumption` and `pipe_applications` read/write caches; the diagram r
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
 | `pipe_consumption.get_consumption_data(year, "power", force_preprocessing, self_generation)` | Cache-aware entry point for spatially disaggregated annual consumption. | Year, carrier, flags. | `DataFrame` index `industry_sector` (88), columns `regional_id` (400), MWh/a. |
-| `consumption.get_ugr_data_ranges(year)` | Reads GENESIS UGR snapshot, maps GENISIS codes to 48 internal ranges, converts TJ→MWh. | `data/raw/dimensionless/ugr_2000to2020.csv`, `src/configs/genisis_wz_dict.csv`. | 48 × 3 (power, gas, petrol). |
-| `employees.get_employees_per_industry_sector_and_regional_ids(year)` | Historical employees to 2018, synthetic future employees to 2035 (clamped). | OpenFFE spatial 18/27, regional normalization. | 88 × 400 employees. |
+| `consumption.get_ugr_data_ranges(year)` | Reads [GENESIS UGR snapshot](power-input-data-inventory.md#12-ugr_2000to2020csv), maps GENISIS codes to 48 internal ranges, converts TJ→MWh. | [`data/raw/dimensionless/ugr_2000to2020.csv`](power-input-data-inventory.md#12-ugr_2000to2020csv), [`src/configs/genisis_wz_dict.csv`](power-input-data-inventory.md#13-genisis_wz_dictcsv). | 48 × 3 (power, gas, petrol). |
+| `employees.get_employees_per_industry_sector_and_regional_ids(year)` | Historical employees to 2018, synthetic future employees to 2035 (clamped). | OpenFFE spatial [18](power-input-data-inventory.md#23-table-18--historical-employees-by-district-and-wz)/[27](power-input-data-inventory.md#24-table-27--future-employees-by-district-and-wz), regional normalization. | 88 × 400 employees. |
 | `consumption.resolve_ugr_industry_sector_ranges_by_employees(...)` | Splits each 48-range value across the 88 WZ by employee share. | UGR ranges + employees. | 88 × 3 national MWh. |
-| `consumption.calculate_self_generation(...)` | Derives `power_incl_selfgen` / `power_no_selfgen` (and gas equivalents). | UGR data, power decomposition factors, total gas self-consumption. | 88 × N columns for power/gas. |
-| `consumption.calculate_iteratively_industry_regional_consumption(...)` | Bi-proportional-style calibration: national WZ totals (UGR) and district totals (JEVI), using employees as allocation key; applies minimum specific consumption of 10 MWh/employee and 8 outer iterations × up to 9 inner iterations. | UGR by WZ, JEVI district totals, employees. | 88 × 400 matrices for power, gas, petrol. |
+| `consumption.calculate_self_generation(...)` | Derives `power_incl_selfgen` / `power_no_selfgen` (and gas equivalents). | [UGR data](power-input-data-inventory.md#12-ugr_2000to2020csv), [power decomposition factors](power-input-data-inventory.md#15-decomposition_factorsxlsx), [total gas self-consumption](power-input-data-inventory.md#19-auxiliary-german-energy-balance-energiebilanz). | 88 × N columns for power/gas. |
+| `consumption.calculate_iteratively_industry_regional_consumption(...)` | Bi-proportional-style calibration: national WZ totals (UGR) and district totals (JEVI), using employees as allocation key; applies minimum specific consumption of 10 MWh/employee and 8 outer iterations × up to 9 inner iterations. | [UGR](power-input-data-inventory.md#12-ugr_2000to2020csv) by WZ, [JEVI district totals](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district), [employees](power-input-data-inventory.md#23-table-18--historical-employees-by-district-and-wz). | 88 × 400 matrices for power, gas, petrol. |
 | `pipe_applications.disagg_applications_efficiency_factor(...)` | Produces application-level annual consumption with efficiency effects; validates total preservation. | Sector, carrier, year. | `DataFrame` index `regional_id`; MultiIndex columns `(industry_sector, application)`. |
-| `application.dissaggregate_for_applications(...)` | Multiplies sector/district consumption by application shares; process heat is split into four temperature bands for industry. | 88/29/58 × 400 consumption, decomposition factors. | Application-level consumption. |
-| `effects.apply_efficiency_factor(...)` | Applies compound efficiency factor from 2019 onward. | Application-level consumption, efficiency rates. | Efficiency-adjusted consumption. |
+| `application.dissaggregate_for_applications(...)` | Multiplies sector/district consumption by application shares; process heat is split into four temperature bands for industry. | 88/29/58 × 400 consumption, [decomposition factors](power-input-data-inventory.md#15-decomposition_factorsxlsx). | Application-level consumption. |
+| `effects.apply_efficiency_factor(...)` | Applies compound efficiency factor from 2019 onward. | Application-level consumption, [efficiency rates](power-input-data-inventory.md#16-efficiency_enhancement_rates_applicationsxlsx). | Efficiency-adjusted consumption. |
 
 **Spatial allocation rules**
 
 - **CTS**: `consumption_cts(wz, region) = consumption_cts(wz) × employees(wz, region) / employees(wz, total)`, i.e. employee-share allocation.
-- **Industry, energy-intensive branches**: iterative adjustment of specific consumption (MWh/employee) until both the UGR sector total and the JEVI district total are met within tolerance (outer loop `rtol=0.01` at the end; inner loops stop at normalized relative error thresholds of 0.1 and 0.01).
+- **Industry, energy-intensive branches**: iterative adjustment of specific consumption (MWh/employee) until both the UGR sector total and the [JEVI district total](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) are met within tolerance (outer loop `rtol=0.01` at the end; inner loops stop at normalized relative error thresholds of 0.1 and 0.01).
 - **Industry, non-energy-intensive branches**: employee distribution with the same specific-consumption floor.
 - **Self-generation**: included for power by default (`self_generation=True`); the flag only has a fully implemented effect for power/industry.
 
@@ -198,11 +198,11 @@ C4Component
 
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
-| `households.households_power_consumption(year, use_cache, scenario_id=2, weight_by_income)` | Loads OpenFFE table 55, keeps household sizes 1–4 (internal ids 2–5), filters scenario 2 after 2017, converts kWh→MWh. | OpenFFE spatial 55, optional income per capita. | `DataFrame` index `regional_id`, columns household size, MWh/a. |
-| `households.adjust_by_income(df, year)` | Optional income weighting; income data are only available up to 2016, so later years are clamped to 2016. | District income. | Income-weighted consumption. |
+| `households.households_power_consumption(year, use_cache, scenario_id=2, weight_by_income)` | Loads [OpenFFE table 55](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size), keeps household sizes 1–4 (internal ids 2–5), filters scenario 2 after 2017, converts kWh→MWh. | OpenFFE spatial [55](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size), optional [income per capita](power-input-data-inventory.md#26-table-45--disposable-income-per-capita). | `DataFrame` index `regional_id`, columns household size, MWh/a. |
+| `households.adjust_by_income(df, year)` | Optional income weighting; [income data](power-input-data-inventory.md#26-table-45--disposable-income-per-capita) are only available up to 2016, so later years are clamped to 2016. | [District income](power-input-data-inventory.md#26-table-45--disposable-income-per-capita). | Income-weighted consumption. |
 | `pipe_household_temporal.temporal_disaggregation_households_slp(...)` | Sums household sizes to annual district consumption and immediately builds the 15-min series; **no separate spatial artifact is cached**. | Year, `weight_by_income`; `by`/`scale_by_pop` are accepted but currently unused. | 15-min × `regional_id`. |
 
-**Note:** the function name/docstring says “spatial disaggregation”, but its return value is the temporal series. Spatial disaggregation is implicit in the OpenFFE table 55 district values. The top-down population variant is not implemented.
+**Note:** the function name/docstring says “spatial disaggregation”, but its return value is the temporal series. Spatial disaggregation is implicit in the [OpenFFE table 55](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size) district values. The top-down population variant is not implemented.
 
 ### 3.3 Spatial disaggregation (electric vehicles)
 
@@ -224,13 +224,13 @@ C4Component
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
 | `pipe_ev_regional_consumption.electric_vehicle_consumption_by_regional_id(year, szenario, s2_szenario)` | Public cache-aware entry point. Scenarios: `KBA_1`, `KBA_2` (`ambit`/`trend`/`regio`), `UGR`. | Year 2017–2045 for KBA, 2014–2045 for UGR. | `DataFrame` index `regional_id`, column `power[mwh]`. |
-| `electric_vehicles.registered_electric_vehicles_by_regional_id(year)` | Historical EV stock per district. | KBA registrations. | EV count per district. |
-| `electric_vehicles.share_of_commercial_vehicles_by_regional_id(year)` | Private share = `1 − commercial share`. | Commercial share table. | Share per district. |
+| `electric_vehicles.registered_electric_vehicles_by_regional_id(year)` | Historical EV stock per district. | [KBA registrations](power-input-data-inventory.md#110-ev--historical-registrations). | EV count per district. |
+| `electric_vehicles.share_of_commercial_vehicles_by_regional_id(year)` | Private share = `1 − commercial share`. | [Commercial share table](power-input-data-inventory.md#111-ev--commercial-vehicle-share). | Share per district. |
 | `electric_vehicles.s1_future_ev_stock_15mio_by_2030(...)` | `KBA_1`: 15 mio EVs by 2030, only EVs by 2045. | Political target, baseline stock. | National EV stock. |
-| `electric_vehicles.s2_future_ev_stock(year, szenario)` | `KBA_2`: literature scenarios. | `predicted_evs_s2.csv`. | National EV stock. |
-| `electric_vehicles.get_normalized_ev_distribution_by_region()` | Regional allocation key from latest historical KBA stock. | Latest registrations. | Normalized shares summing to 1. |
+| `electric_vehicles.s2_future_ev_stock(year, szenario)` | `KBA_2`: literature scenarios. | [`predicted_evs_s2.csv`](power-input-data-inventory.md#113-ev--kba_2-scenarios). | National EV stock. |
+| `electric_vehicles.get_normalized_ev_distribution_by_region()` | Regional allocation key from latest historical KBA stock. | [Latest registrations](power-input-data-inventory.md#110-ev--historical-registrations). | Normalized shares summing to 1. |
 | `electric_vehicles.regional_dissaggregation_ev_consumption(...)` | Distributes national EV consumption by normalized regional stock. | National consumption, shares. | District consumption. |
-| `electric_vehicles.calculate_avg_km_by_car(year)` / `calculate_avg_mwh_per_km()` | Mileage and efficiency assumptions. | `avg_km_by_car.csv`. | Scalars. |
+| `electric_vehicles.calculate_avg_km_by_car(year)` / `calculate_avg_mwh_per_km()` | Mileage and efficiency assumptions. | [`avg_km_by_car.csv`](power-input-data-inventory.md#112-ev--average-mileage). | Scalars. |
 
 **EV spatial formula**
 
@@ -239,7 +239,7 @@ EV_consumption(region) = EV_stock(region) × (1 − commercial_share(region))
                          × avg_km_per_car × avg_MWh_per_km
 ```
 
-For future KBA years the national stock is projected first, then distributed by the normalized regional stock and finally multiplied by the private share. The UGR branch starts from UGR mobility electricity in private households and uses the same normalized regional stock.
+For future KBA years the national stock is projected first, then distributed by the normalized regional stock and finally multiplied by the private share. The UGR branch starts from [UGR mobility electricity](power-input-data-inventory.md#114-ev--ugr-mobility-consumption) in private households and uses the same normalized regional stock.
 
 ### 3.4 Temporal disaggregation (CTS and industry)
 
@@ -272,9 +272,9 @@ C4Component
 | `temporal.get_shift_load_profiles_by_year(year, low)` | Builds and caches normalized 15-min shift profiles for all 16 states. | Year, low-load level, holidays. | MultiIndex `(state, shift_profile)` × 15-min. |
 | `temporal.get_shift_load_profiles_by_state_and_year(...)` | Generates S1/S2/S3 shift profiles honouring state holidays and special days. | State, year, low. | Normalized profiles (`S1_WT`, `S1_WT_SA`, `S1_WT_SA_SO`, S2/S3 variants). |
 | `mappings.shift_profile_industry()` | Assigns one shift profile per WZ 5–33. | — | `{wz: profile_name}`. |
-| `temporal.disaggregate_temporal_power_CTS(...)` | CTS: multiplies annual regional/WZ consumption by the WZ-specific VDEW SLP of the state. | Annual 58×400, year. | 15-min × `(LK, WZ)`. |
+| `temporal.disaggregate_temporal_power_CTS(...)` | CTS: multiplies annual regional/WZ consumption by the WZ-specific [VDEW SLP](power-input-data-inventory.md#17-vdew-power-load-profiles) of the state. | Annual 58×400, year. | 15-min × `(LK, WZ)`. |
 | `temporal.get_CTS_power_slp(state, year)` | Builds state/year-specific normalized 15-min SLPs. | State, year, holidays (`holidays.DE`). | Columns `H0,L0,L1,L2,G0..G6`, each summing to 1. |
-| `mappings.load_profiles_cts_power()` | Assigns a VDEW profile to each CTS WZ. | — | `{wz: 'G3'|'G1'|...}`. |
+| `mappings.load_profiles_cts_power()` | Assigns a [VDEW profile](power-input-data-inventory.md#17-vdew-power-load-profiles) to each CTS WZ. | — | `{wz: 'G3'|'G1'|...}`. |
 | `temporal.make_year_index(year, "15min", tz)` | Creates the exact year index (35040/35136 rows). | Year, frequency, timezone. | `DatetimeIndex`. |
 
 **Temporal allocation rules**
@@ -288,8 +288,8 @@ C4Component
 
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
-| `pipe_household_temporal.temporal_disaggregation_households_slp(by, year, weight_by_income, scale_by_pop)` | Sums annual household consumption across sizes, maps districts to federal states, multiplies by the state's H0 profile. | Year, optional income weighting. | 15-min × `regional_id`. |
-| `temporal.get_CTS_power_slp(state, year)` | Reused as the H0 profile provider. | State, year. | Normalized H0 15-min series. |
+| `pipe_household_temporal.temporal_disaggregation_households_slp(by, year, weight_by_income, scale_by_pop)` | Sums annual household consumption across sizes, maps districts to federal states, multiplies by the state's [H0 profile](power-input-data-inventory.md#17-vdew-power-load-profiles). | Year, optional income weighting. | 15-min × `regional_id`. |
+| `temporal.get_CTS_power_slp(state, year)` | Reused as the [H0 profile](power-input-data-inventory.md#17-vdew-power-load-profiles) provider. | State, year. | Normalized H0 15-min series. |
 | `utils.create_weekday_workday_holiday_mask` | Not used in the household SLP path (the SLP function builds its own masks); used by EV profiles. | — | — |
 
 **Household temporal formula**
@@ -305,7 +305,7 @@ Special handling: the function merges Eisenach (`16056`) into Wartburgkreis (`16
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
 | `pipe_ev_temporal.electric_vehicle_consumption_by_region_id_and_temporal_resolution(year, szenario, s2_szenario)` | Cache-aware entry point; iterates over states and applies a normalized annual charging profile. | Year, scenario. | 10-min × MultiIndex `(regional_id, charging_location)`. |
-| `electric_vehicles.get_normalized_yearly_ev_charging_profile(year, state, charging_location)` | Builds a normalized 10-min year from workday/weekend daily profiles and state holidays. | State, year, `all` or `home`. | 10-min profile summing to 1. |
+| `electric_vehicles.get_normalized_yearly_ev_charging_profile(year, state, charging_location)` | Builds a normalized 10-min year from workday/weekend [daily profiles](power-input-data-inventory.md#115-ev--charging-profiles) and state holidays. | State, year, `all` or `home`. | 10-min profile summing to 1. |
 | `electric_vehicles.disaggregate_temporal_ev_consumption_for_state(...)` | Multiplies each district's annual EV consumption by the state's annual charging profile. | Annual EV consumption, state, profile. | 10-min × district × charging location. |
 
 **EV temporal rules**
@@ -369,10 +369,10 @@ flowchart TD
 | `get_consumption_data` | `(year: int, energy_carrier: str, force_preprocessing=False, self_generation=True)` | — | `88 × 400` | Valid year 2000–2050; carrier ∈ {power, gas, petrol}; no NaN. |
 | `get_consumption_data_per_indsutry_sector_energy_carrier` | `(year, cts_or_industry, energy_carrier, ...)` | — | `29 × 400` or `58 × 400` | `cts_or_industry` ∈ {cts, industry}. |
 | `get_consumption_data_historical_and_future` | `(year, self_generation=True)` | — | `(power 88×400, gas 88×400, petrol 88×400)` | No NaN in all three. |
-| `get_ugr_data_ranges` | `(year, force_preprocessing=False)` | Raw UGR CSV | `48 × 3` | Year 2000–2020; TJ→MWh. |
+| `get_ugr_data_ranges` | `(year, force_preprocessing=False)` | Raw [UGR CSV](power-input-data-inventory.md#12-ugr_2000to2020csv) | `48 × 3` | Year 2000–2020; TJ→MWh. |
 | `resolve_ugr_industry_sector_ranges_by_employees` | `(ugr_ranges, employees)` | `48 × 3`, `88 × 400` | `88 × 3` | Range totals preserved by employee share. |
 | `calculate_self_generation` | `(ugr_data, total_gas_self, decomp_power, year_for_projection)` | `88 × 3` | `88 × N` + factors | Self-generation split per WZ. |
-| `get_regional_energy_consumption` | `(year)` | — | `400 × M` | JEVI 2003–2017 clamped; 402→400 normalization. |
+| `get_regional_energy_consumption` | `(year)` | — | `400 × M` | [JEVI](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) 2003–2017 clamped; 402→400 normalization. |
 | `calculate_iteratively_industry_regional_consumption` | `(sector_ugr, jevi, employees, self_generation=True)` | `88 × N`, `400 × M`, `88 × 400` | `[88×400, 88×400, 88×400]` | UGR total preserved within `rtol=0.01`; no NaN. |
 | `filter_consumption_data_per_cts_or_industry` | `(consumption_data, cts_or_industry)` | `88 × 400` | `29/58 × 400` | Sector mapping from `dict_cts_or_industry_per_industry_sector()`. |
 | `dissaggregate_for_applications` | `(consumption_data, year, sector, energy_carrier)` | `29/58 × 400` | `400 × (WZ×application)` | Sum before = sum after. |
@@ -391,8 +391,8 @@ flowchart TD
 | `disaggregate_temporal_power_CTS` | `(consumption_data, year)` | `400 × 58` | `T × (LK × WZ)` | Sum preserved. |
 | `get_CTS_power_slp` | `(state, year)` | — | `T × 11` | `T` matches `make_year_index`; each profile sums to ~1. |
 | `make_year_index` | `(year, freq, tz)` | — | `DatetimeIndex` | 35040 rows (35136 in leap years) for 15 min. |
-| `get_normalized_yearly_ev_charging_profile` | `(year, state, charging_location)` | Daily 10-min profiles | `52560 × 3` (or ×1) | Sum = 1; 144 steps/day. |
-| `temporal_disaggregation_households_slp` | `(by, year, weight_by_income=False, scale_by_pop=False)` | OpenFFE table 55 | `T × 400` | Total annual = total disaggregated. |
+| `get_normalized_yearly_ev_charging_profile` | `(year, state, charging_location)` | Daily 10-min [profiles](power-input-data-inventory.md#115-ev--charging-profiles) | `52560 × 3` (or ×1) | Sum = 1; 144 steps/day. |
+| `temporal_disaggregation_households_slp` | `(by, year, weight_by_income=False, scale_by_pop=False)` | [OpenFFE table 55](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size) | `T × 400` | Total annual = total disaggregated. |
 
 ### 4.5 DataFrame contracts
 
@@ -473,7 +473,7 @@ EV_consumption(region) = EV_stock(region) * (1 - commercial_share(region))
 | `electric_vehicle_consumption_by_regional_id_cache_dir` / `_file` | `data/processed/electric_vehicles/electric_vehicle_consumption_by_regional_id/electric_vehicle_consumption_by_regional_id_{year}_{szenario}_{s2_szenario}.csv` | `electric_vehicle_consumption_by_regional_id` | EV annual per district |
 | `electric_vehicle_consumption_by_regional_id_temporal_cache_dir` / `_file` | `data/processed/electric_vehicles/electric_vehicle_consumption_by_regional_id_temporal/...` | `electric_vehicle_consumption_by_region_id_and_temporal_resolution` | EV 10-min per district/location |
 | `year_for_regional_normalization` | `2023` | `normalize_region_ids_rows` | Target 400-district AGS vintage |
-| `regional_id_changes_files` | `data/raw/regional/ags_lk_changes/changes_{year}to{year_next}.csv` | `normalize_region_ids_rows` | AGS change mapping |
+| `regional_id_changes_files` | [`data/raw/regional/ags_lk_changes/changes_{year}to{year_next}.csv`](power-input-data-inventory.md#18-regional-ags-change-files) | `normalize_region_ids_rows` | AGS change mapping |
 
 Other relevant config keys: `ugr_genisis_year_start=2000`, `ugr_genisis_year_end=2020`, `first_year_existing_registration_data_kba=2017`, `last_year_existing_registration_data_kba=2024`, `first_year_existing_fuel_consumption_ugr=2014`, `last_year_existing_fuel_consumption_ugr=2022`, `base_year=2015`.
 
@@ -481,22 +481,22 @@ Other relevant config keys: `ugr_genisis_year_start=2000`, `ugr_genisis_year_end
 
 | Input | Location | Used by |
 |---|---|---|
-| UGR national energy use (48 ranges, 2000–2020) | `data/raw/dimensionless/ugr_2000to2020.csv` | `get_ugr_data_ranges` |
-| GENISIS → internal WZ mapping | `src/configs/genisis_wz_dict.csv` | `get_ugr_data_ranges` |
-| Power decomposition factors (`Endenergieverbrauch Strom`) | `data/raw/dimensionless/decomposition_factors.xlsx` | `load_decomposition_factors_power` |
-| Process-heat temperature shares | `data/raw/dimensionless/decomposition_factors.xlsx` | `load_decomposition_factors_temperature_industry` |
-| Efficiency enhancement rates | `data/raw/temporal/Efficiency_Enhancement_Rates_Applications.xlsx` | `load_efficiency_rate`, `apply_efficiency_factor` |
-| Activity drivers | `data/raw/temporal/Activity_drivers.xlsx` | `apply_activity_driver` |
-| VDEW power SLPs | `data/raw/temporal/power_load_profiles/39_VDEW_Strom_Repräsentative_Profile_{profile}.xlsx` | `load_power_load_profile`, `get_CTS_power_slp` |
-| Household consumption by size | OpenFFE spatial 55 | `get_power_consumption_by_HH_size` |
-| Income per capita | OpenFFE API | `adjust_by_income` |
-| JEVI manufacturing consumption | OpenFFE spatial 15 | `get_manufacturing_energy_consumption` |
-| Employees (historical/future) | OpenFFE spatial 18 / 27 | `get_historical_employees`, `get_future_employees` |
-| EV registrations / commercial shares | `data/raw/electric_vehicles/registered_evs_by_regional_id`, `share_of_commercial_vehicles_by_regional_id` | EV spatial branch |
-| Average km / EV scenarios / UGR mobility | `data/raw/electric_vehicles/avg_km_by_car.csv`, `predicted_evs_s2.csv`, `ugr_85521-15_priv_households_energy_carrier_mobility.csv` | EV spatial branch |
-| EV charging profiles | `data/raw/electric_vehicles/ev_charging_profiles_all`, `ev_charging_profiles_home` | EV temporal branch |
-| Regional AGS changes | `data/raw/regional/ags_lk_changes/` | `normalize_region_ids_rows` |
-| NUTS-3 shapefile | `data/raw/regional/nuts3_shapefile.csv` | Mapping/plots |
+| [UGR national energy use (48 ranges, 2000–2020)](power-input-data-inventory.md#12-ugr_2000to2020csv) | `data/raw/dimensionless/ugr_2000to2020.csv` | `get_ugr_data_ranges` |
+| [GENISIS → internal WZ mapping](power-input-data-inventory.md#13-genisis_wz_dictcsv) | `src/configs/genisis_wz_dict.csv` | `get_ugr_data_ranges` |
+| [Power decomposition factors (`Endenergieverbrauch Strom`)](power-input-data-inventory.md#15-decomposition_factorsxlsx) | `data/raw/dimensionless/decomposition_factors.xlsx` | `load_decomposition_factors_power` |
+| [Process-heat temperature shares](power-input-data-inventory.md#15-decomposition_factorsxlsx) | `data/raw/dimensionless/decomposition_factors.xlsx` | `load_decomposition_factors_temperature_industry` |
+| [Efficiency enhancement rates](power-input-data-inventory.md#16-efficiency_enhancement_rates_applicationsxlsx) | `data/raw/temporal/Efficiency_Enhancement_Rates_Applications.xlsx` | `load_efficiency_rate`, `apply_efficiency_factor` |
+| [Activity drivers](power-input-data-inventory.md#14-activity_driversxlsx) | `data/raw/temporal/Activity_drivers.xlsx` | `apply_activity_driver` |
+| [VDEW power SLPs](power-input-data-inventory.md#17-vdew-power-load-profiles) | `data/raw/temporal/power_load_profiles/39_VDEW_Strom_Repräsentative_Profile_{profile}.xlsx` | `load_power_load_profile`, `get_CTS_power_slp` |
+| [Household consumption by size](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size) | OpenFFE spatial 55 | `get_power_consumption_by_HH_size` |
+| [Income per capita](power-input-data-inventory.md#26-table-45--disposable-income-per-capita) | OpenFFE API | `adjust_by_income` |
+| [JEVI manufacturing consumption](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) | OpenFFE spatial 15 | `get_manufacturing_energy_consumption` |
+| [Employees — historical](power-input-data-inventory.md#23-table-18--historical-employees-by-district-and-wz) / [future](power-input-data-inventory.md#24-table-27--future-employees-by-district-and-wz) | OpenFFE spatial 18 / 27 | `get_historical_employees`, `get_future_employees` |
+| [EV registrations](power-input-data-inventory.md#110-ev--historical-registrations) / [commercial shares](power-input-data-inventory.md#111-ev--commercial-vehicle-share) | `data/raw/electric_vehicles/registered_evs_by_regional_id`, `share_of_commercial_vehicles_by_regional_id` | EV spatial branch |
+| [Average km](power-input-data-inventory.md#112-ev--average-mileage) / [EV scenarios](power-input-data-inventory.md#113-ev--kba_2-scenarios) / [UGR mobility](power-input-data-inventory.md#114-ev--ugr-mobility-consumption) | `data/raw/electric_vehicles/avg_km_by_car.csv`, `predicted_evs_s2.csv`, `ugr_85521-15_priv_households_energy_carrier_mobility.csv` | EV spatial branch |
+| [EV charging profiles](power-input-data-inventory.md#115-ev--charging-profiles) | `data/raw/electric_vehicles/ev_charging_profiles_all`, `ev_charging_profiles_home` | EV temporal branch |
+| [Regional AGS changes](power-input-data-inventory.md#18-regional-ags-change-files) | `data/raw/regional/ags_lk_changes/` | `normalize_region_ids_rows` |
+| [NUTS-3 shapefile](power-input-data-inventory.md#116-supporting--non-critical-files-not-used-for-power-allocation) | `data/raw/regional/nuts3_shapefile.csv` | Mapping/plots |
 
 ---
 
@@ -522,7 +522,7 @@ Other relevant config keys: `ugr_genisis_year_start=2000`, `ugr_genisis_year_end
 ### 6.3 Region-id handling
 
 - `fix_region_id` converts raw AGS values to an 8-digit string and drops the last three digits, producing the district-level `regional_id`.
-- Historical inputs (e.g. 402 districts) are normalized to the 2023 vintage (400 districts) with `data/raw/regional/ags_lk_changes/changes_{year}to{year_next}.csv`.
+- Historical inputs (e.g. 402 districts) are normalized to the 2023 vintage (400 districts) with [`data/raw/regional/ags_lk_changes/changes_{year}to{year_next}.csv`](power-input-data-inventory.md#18-regional-ags-change-files).
 - Households additionally merge Eisenach (`16056`) into Wartburgkreis (`16063`).
 
 ### 6.4 Time zones and calendars
@@ -537,10 +537,10 @@ Other relevant config keys: `ugr_genisis_year_start=2000`, `ugr_genisis_year_end
 
 1. **Sector meaning is narrower than the project name.** In the code, `sector` ∈ {`cts`, `industry`}; private households are handled by a separate branch (`pipe_household_temporal` + `households.py`), and `get_consumption_data` never includes households.
 2. **Self-generation** is fully wired for power/gas; the README explicitly marks gas/petrol handling as unfinished. The `self_generation` flag is documented as only implemented for power and industry.
-3. **CTS spatial allocation is employee-based only.** It does not use JEVI district totals; only energy-intensive industry branches are calibrated to JEVI.
-4. **JEVI availability** is 2003–2017; earlier/later years are clamped to 2003/2017. UGR ends in 2020; later years are projected with activity drivers. Future employees are clamped to 2035.
-5. **Income weighting for households** is limited to 2016 data; later years reuse 2016 income.
-6. **No standalone household spatial output/cache.** `temporal_disaggregation_households_slp` returns only the 15-min series; the annual spatial result lives in the OpenFFE table and is not persisted as a pipeline artifact.
+3. **CTS spatial allocation is employee-based only.** It does not use [JEVI district totals](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district); only energy-intensive industry branches are calibrated to JEVI.
+4. **[JEVI availability](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district)** is 2003–2017; earlier/later years are clamped to 2003/2017. UGR ends in 2020; later years are projected with activity drivers. Future employees are clamped to 2035.
+5. **[Income weighting](power-input-data-inventory.md#26-table-45--disposable-income-per-capita) for households** is limited to 2016 data; later years reuse 2016 income.
+6. **No standalone household spatial output/cache.** `temporal_disaggregation_households_slp` returns only the 15-min series; the annual spatial result lives in the [OpenFFE table](power-input-data-inventory.md#25-table-55--household-electricity-by-household-size) and is not persisted as a pipeline artifact.
 7. **`by` and `scale_by_pop` are accepted but unused** in `temporal_disaggregation_households_slp`; the top-down population variant is not implemented.
 8. **EV scenario scope differs:** KBA covers all charging locations; UGR covers home charging only, because UGR already represents household electricity.
 9. **Temporal resolution differs:** 15 min for households/CTS/industry, 10 min for EVs. There is no common resampling step in the repository.
