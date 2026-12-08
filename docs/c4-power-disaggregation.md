@@ -10,7 +10,7 @@
 | Verified against | `main` @ `008d8f7` |
 | Audience | Developers, thesis reviewers, maintainers of the disaggregator |
 
-> **C4-as-code note:** the diagrams below use Mermaid C4 syntax and render on GitHub/GitLab and in IDEs with Mermaid support. Every diagram is followed by a table so the information remains readable in plain text.
+> **C4-as-code note:** the diagrams below use Mermaid C4 and flowchart syntax and render on GitHub/GitLab and in IDEs with Mermaid support. Every diagram is followed by a table so the information remains readable in plain text. To keep the diagrams legible, closely related external systems are grouped into single nodes and some low-level relations are documented only in the tables.
 
 ---
 
@@ -30,29 +30,22 @@ It is a batch, file-based Python system: inputs are CSV/XLSX/NetCDF files plus t
 ```mermaid
 C4Context
     title System Context — Power disaggregation
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Person(analyst, "Analyst / Model user", "Runs execution scripts and notebooks, configures years, sectors and scenarios")
+    Person(analyst, "Analyst / model user", "Runs pipelines and notebooks")
+    System(disagg, "DISS Power Disaggregator", "Spatial and temporal electricity disaggregation")
+    SystemDb(cache, "Model data store", "Raw inputs, caches and outputs")
+    System_Ext(sources, "External data sources", "OpenFFE, GENESIS UGR, KBA/UGR EV data and static model inputs")
+    Person(consumer, "Downstream consumer", "Thesis notebooks, evaluation and GIS/load-flow models")
 
-    System(disagg, "DISS Power Disaggregator", "Spatially and temporally disaggregates annual electricity consumption for households, CTS and industry")
-
-    System_Ext(openffe, "OpenFFE / opendata.ffe API", "JEVI manufacturing consumption (spatial 15), employees (18/27), household consumption by size (55), income")
-    System_Ext(genesis, "GENESIS UGR database", "National energy use per production range and carrier, 2000-2020")
-    System_Ext(kba, "KBA / UGR EV statistics", "EV registrations, commercial-vehicle shares, mileage, EV scenarios")
-    System_Ext(rawfiles, "Static model inputs", "VDEW load profiles, decomposition factors, efficiency rates, activity drivers, charging profiles")
-
-    SystemDb(cache, "Model data store", "data/raw, data/api_cache, data/processed, data/output")
-
-    Person(consumer, "Downstream consumer", "Thesis notebooks, comparison/evaluation, GIS/load-flow models")
-
-    Rel(analyst, disagg, "Runs pipelines with year, sector, carrier, scenario")
-    Rel(disagg, openffe, "HTTPS/JSON", "Reads statistics")
-    Rel(disagg, genesis, "Reads CSV snapshot")
-    Rel(disagg, kba, "Reads CSV snapshots")
-    Rel(disagg, rawfiles, "Reads CSV/XLSX/NetCDF")
-    Rel(disagg, cache, "Reads inputs, writes caches and results")
-    Rel(consumer, cache, "Reads disaggregated CSVs")
-    Rel(consumer, disagg, "Calls pipeline functions directly")
+    Rel(analyst, disagg, "runs")
+    Rel(disagg, sources, "reads")
+    Rel(disagg, cache, "reads/writes")
+    Rel(consumer, cache, "reads CSVs")
+    Rel(consumer, disagg, "imports")
 ```
+
+The four external sources are grouped into one node here; §1.3 lists each source and the data it provides.
 
 ### 1.3 Actors and external systems
 
@@ -76,37 +69,26 @@ C4Context
 ```mermaid
 C4Container
     title Container view — Power disaggregation
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Person(analyst, "Analyst / Model user", "Runs scripts and notebooks")
+    Person(analyst, "Analyst / model user", "Runs pipelines and notebooks")
 
-    Container_Boundary(repo, "DISS disaggregator repository") {
-        Container(entry, "Entry points", "Python scripts, notebooks", "execution_*.py, generate_regional_ts.py, test.py, *.ipynb")
-        Container(pipeline, "Pipeline layer", "Python — src/pipeline", "Public use-cases: consumption, applications, temporal, household temporal, EV regional/temporal")
-        Container(processing, "Data-processing layer", "Python — src/data_processing", "Allocation algorithms, effects, load profiles, EV and household logic")
-        Container(access, "Data-access layer", "Python — src/data_access", "OpenFFE client, local file readers, cache readers")
-        Container(config, "Configuration", "Python + YAML + CSV", "Paths, mappings, hard-coded factors")
-        Container(utils, "Utilities", "Python — src/utils", "Logging, region-id fixing, calendar masks, plotting helpers")
+    Container_Boundary(repo, "Repository") {
+        Container(entry, "Entry points", "Python", "Scripts and notebooks")
+        Container(pipeline, "Pipeline layer", "Python", "Orchestration and caching")
+        Container(processing, "Data processing", "Python", "Allocation and load profiles")
+        Container(access, "Data access", "Python", "OpenFFE client and file readers")
+        Container(config, "Configuration", "YAML + Python", "Paths, mappings and factors")
     }
 
-    ContainerDb(raw, "Raw data store", "CSV / XLSX / NetCDF / GeoJSON", "data/raw")
-    ContainerDb(apicache, "API cache", "CSV", "data/api_cache/open_ffe")
-    ContainerDb(processed, "Processed cache", "CSV", "data/processed")
-    ContainerDb(output, "Output store", "CSV", "data/output")
-
-    System_Ext(openffe, "OpenFFE API", "Statistics API")
-
-    Rel(analyst, entry, "Runs")
-    Rel(entry, pipeline, "Calls")
-    Rel(pipeline, processing, "Calls")
-    Rel(processing, access, "Loads data through")
-    Rel(processing, config, "Reads paths/mappings")
-    Rel(pipeline, config, "Reads cache paths")
-    Rel(access, openffe, "HTTPS/JSON")
-    Rel(access, apicache, "Reads/writes")
-    Rel(access, raw, "Reads")
-    Rel(pipeline, processed, "Reads/writes derived caches")
-    Rel(pipeline, output, "Reads/writes final caches")
+    Rel(analyst, entry, "runs")
+    Rel(entry, pipeline, "calls")
+    Rel(pipeline, processing, "calls")
+    Rel(processing, access, "loads")
+    Rel(processing, config, "reads")
 ```
+
+The diagram focuses on the application layers. The data stores (`data/raw`, `data/api_cache`, `data/processed`, `data/output`) and the OpenFFE API are listed in Table 2.2 and §5.
 
 ### 2.2 Container responsibilities
 
@@ -126,18 +108,18 @@ C4Container
 
 ```mermaid
 flowchart LR
-    UGR["UGR: 48 national ranges"] --> WZ88["88 WZ sectors"]
-    EMP["Employees 88 x 400"] --> WZ88
-    WZ88 --> REG["Spatial: 88 WZ x 400 districts"]
-    JEVI["JEVI: district totals"] --> REG
-    REG --> APP["Applications: WZ x application x district"]
+    UGR["UGR<br/>48 national ranges"] --> WZ88["88 WZ sectors"]
+    EMP["Employees<br/>88 x 400"] --> WZ88
+    WZ88 --> REG["Spatial result<br/>88 WZ x 400 districts"]
+    JEVI["JEVI<br/>district totals"] --> REG
+    REG --> APP["Applications<br/>WZ x application x district"]
     EFF["Efficiency rates"] --> APP
-    APP --> TEMP["Temporal: 15-min x district x WZ"]
+    APP --> TEMP["Temporal result<br/>15 min x district x WZ"]
     SLP["SLP / shift profiles"] --> TEMP
-    HH["Households table 55"] --> HHT["Household 15-min x district"]
+    HH["Households table 55"] --> HHT["Household 15-min<br/>x district"]
     H0["H0 SLP"] --> HHT
-    EVS["EV stock / UGR mobility"] --> EVR["EV annual x district"]
-    EVP["Charging profiles 10-min"] --> EVT["EV 10-min x district x location"]
+    EVS["EV stock / UGR mobility"] --> EVR["EV annual<br/>x district"]
+    EVP["Charging profiles<br/>10 min"] --> EVT["EV 10-min<br/>x district x location"]
     EVR --> EVT
 ```
 
@@ -150,32 +132,31 @@ flowchart LR
 ```mermaid
 C4Component
     title Component view — Spatial disaggregation of power for CTS and industry
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
     Container_Boundary(spatial, "Spatial disaggregation") {
-        Component(pc, "pipe_consumption", "Python", "Cache-aware public API; returns 88 x 400 annual MWh")
-        Component(cons, "consumption", "Python", "UGR preprocessing, employee resolution, self-generation, iterative JEVI fitting")
-        Component(emp, "employees", "Python", "Historical/future employees per WZ and district")
-        Component(app, "application", "Python", "Application shares and application-level split")
-        Component(eff, "effects", "Python", "Efficiency enhancement and activity driver effects")
-        Component(pa, "pipe_applications", "Python", "Combines spatial consumption with application split and efficiency")
+        Component(pa, "pipe_applications", "Python", "Application-level results")
+        Component(app, "application", "Python", "Application shares")
+        Component(pc, "pipe_consumption", "Python", "Cache-aware public API")
+        Component(eff, "effects", "Python", "Efficiency and activity drivers")
+        Component(cons, "consumption", "Python", "UGR, employees, JEVI fitting")
+        Component(emp, "employees", "Python", "Employees per WZ and district")
     }
 
-    ContainerDb(api, "OpenFFE API", "HTTPS")
-    ContainerDb(raw, "Raw inputs", "CSV/XLSX")
-    ContainerDb(out, "Output caches", "CSV")
+    ContainerDb(stores, "Inputs and caches", "CSV / XLSX", "OpenFFE, UGR snapshot, output caches")
 
-    Rel(pc, cons, "Calls")
-    Rel(pc, emp, "Calls")
-    Rel(pc, eff, "Calls activity driver")
-    Rel(cons, emp, "Uses employee distribution")
-    Rel(cons, api, "JEVI manufacturing consumption")
-    Rel(cons, raw, "UGR snapshot, decomposition factors")
-    Rel(pa, pc, "Gets 88 x 400 consumption")
-    Rel(pa, app, "Splits by application")
-    Rel(pa, eff, "Applies efficiency")
-    Rel(pc, out, "Reads/writes con_{year}_power.csv")
-    Rel(pa, out, "Reads/writes con_eff_{year}_{sector}_power.csv")
+    Rel(pa, pc, "gets consumption")
+    Rel(pa, app, "splits")
+    Rel(pa, eff, "efficiency")
+    Rel(pc, eff, "activity driver")
+    UpdateRelStyle(pc, eff, $offsetX="-40")
+    Rel(pa, stores, "reads/writes")
+    Rel(pc, cons, "calls")
+    Rel(pc, emp, "calls")
+    Rel(cons, emp, "uses")
 ```
+
+Both `pipe_consumption` and `pipe_applications` read/write caches; the diagram routes the shared store through `pipe_applications` for legibility.
 
 | Component | Purpose | Inputs | Outputs |
 |---|---|---|---|
@@ -201,19 +182,18 @@ C4Component
 ```mermaid
 C4Component
     title Component view — Spatial disaggregation of household power
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Container_Boundary(hh, "Household spatial branch") {
-        Component(phh, "pipe_household_temporal", "Python", "Temporal entry point that embeds the spatial result")
-        Component(hhproc, "households", "Python", "Extracts district x household-size annual consumption")
+    Container_Boundary(hh, "Household branch") {
+        Component(phh, "pipe_household_temporal", "Python", "Entry point; returns 15-min series")
+        Component(hhproc, "households", "Python", "Annual consumption by size and district")
         Component(api, "api_reader", "Python", "OpenFFE table 55 and income")
-        Component(fix, "utils.fix_region_id", "Python", "Converts AGS to 8-digit regional_id")
+        Component(fix, "utils.fix_region_id", "Python", "8-digit regional ids")
     }
 
-    ContainerDb(out, "Output", "15-min time series")
-    Rel(phh, hhproc, "Calls")
-    Rel(hhproc, api, "Table 55, income")
-    Rel(hhproc, fix, "Normalizes region ids")
-    Rel(phh, out, "Returns annual x district scaled to 15 min")
+    Rel(phh, hhproc, "calls")
+    Rel(hhproc, api, "reads table 55")
+    Rel(hhproc, fix, "normalizes ids")
 ```
 
 | Component | Purpose | Inputs | Outputs |
@@ -229,17 +209,16 @@ C4Component
 ```mermaid
 C4Component
     title Component view — Spatial disaggregation of EV power
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Container_Boundary(ev, "EV spatial branch") {
+    Container_Boundary(ev, "EV branch") {
         Component(pev, "pipe_ev_regional_consumption", "Python", "Scenario orchestration and cache")
-        Component(evp, "electric_vehicles", "Python", "Stock, mileage, consumption, regional distribution")
-        Component(kba, "KBA / UGR inputs", "CSV", "Registrations, commercial share, scenarios, mobility")
+        Component(evp, "electric_vehicles", "Python", "Stock, mileage and regional distribution")
+        Component(kba, "KBA / UGR inputs", "CSV", "Registrations, shares, scenarios and mobility")
     }
 
-    ContainerDb(out, "Output cache", "CSV")
-    Rel(pev, evp, "Calls")
-    Rel(evp, kba, "Reads")
-    Rel(pev, out, "Reads/writes electric_vehicle_consumption_by_regional_id_*.csv")
+    Rel(pev, evp, "calls")
+    Rel(evp, kba, "reads")
 ```
 
 | Component | Purpose | Inputs | Outputs |
@@ -267,22 +246,23 @@ For future KBA years the national stock is projected first, then distributed by 
 ```mermaid
 C4Component
     title Component view — Temporal disaggregation of power for CTS and industry
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
     Container_Boundary(tmp, "Temporal disaggregation") {
-        Component(pt, "pipe_temporal", "Python", "Cache-aware orchestration per sector/carrier")
-        Component(tp, "temporal", "Python", "Shift profiles, VDEW SLPs, year index, dispatch by sector")
-        Component(app, "application/effects", "Python", "Supplies application-level annual consumption")
-        Component(map, "configs.mappings", "Python", "WZ to shift profile, WZ to CTR SLP, state codes")
+        Component(app, "application / effects", "Python", "Annual application-level consumption")
+        Component(pt, "pipe_temporal", "Python", "Cache-aware orchestration")
+        Component(out, "Temporal output", "CSV", "15-min series per district and WZ")
+        Component(tp, "temporal", "Python", "SLPs, shift profiles and dispatch")
+        Component(map, "configs.mappings", "Python", "WZ to profile mappings")
+        Component(proc, "Processed cache", "CSV", "Shift-profile cache")
     }
 
-    ContainerDb(proc, "Processed cache", "CSV")
-    ContainerDb(out, "Output cache", "CSV")
-
-    Rel(pt, app, "Calls disagg_applications_efficiency_factor")
-    Rel(pt, tp, "Calls sector-specific disaggregation")
-    Rel(tp, map, "Uses mappings")
-    Rel(tp, proc, "Reads shift-profile cache")
-    Rel(pt, out, "Reads/writes con_disagg_temp_{year}_{sector}_power.csv")
+    Rel(pt, app, "gets consumption")
+    UpdateRelStyle(pt, app, $offsetX="-47")
+    Rel(pt, tp, "dispatches")
+    Rel(pt, out, "writes")
+    Rel(tp, map, "uses mappings")
+    Rel(tp, proc, "reads profiles")
 ```
 
 | Component | Purpose | Inputs | Outputs |
@@ -343,17 +323,17 @@ Special handling: the function merges Eisenach (`16056`) into Wartburgkreis (`16
 
 ```mermaid
 flowchart TD
-    A["get_consumption_data(year, 'power')"] --> B{"cache exists?"}
-    B -- yes --> Z["Return con_{year}_power.csv"]
-    B -- no --> C["get_consumption_data_historical_and_future(year, self_generation)"]
-    C --> D["get_ugr_data_ranges(year)"]
-    C --> E["apply_activity_driver(...) if year > 2020"]
-    C --> F["get_employees_per_industry_sector_and_regional_ids(year)"]
-    C --> G["resolve_ugr_industry_sector_ranges_by_employees(...)"]
-    C --> H["calculate_self_generation(...)"]
-    C --> I["get_regional_energy_consumption(year) (JEVI)"]
-    C --> J["calculate_iteratively_industry_regional_consumption(...)"]
-    J --> K["88 x 400 power, gas, petrol"]
+    A["get_consumption_data()<br/>year, 'power'"] --> B{"cache hit?"}
+    B -- yes --> Z["return<br/>con_{year}_power.csv"]
+    B -- no --> C["get_consumption_data_<br/>historical_and_future()"]
+    C --> D["get_ugr_data_ranges()"]
+    C --> E["apply_activity_driver()<br/>if year > 2020"]
+    C --> F["get_employees_per_<br/>industry_sector_and_<br/>regional_ids()"]
+    C --> G["resolve_ugr_industry_<br/>sector_ranges_by_<br/>employees()"]
+    C --> H["calculate_self_generation()"]
+    C --> I["get_regional_energy_<br/>consumption() (JEVI)"]
+    C --> J["calculate_iteratively_<br/>industry_regional_<br/>consumption()"]
+    J --> K["88 x 400<br/>power, gas, petrol"]
     K --> L["cache con_{year}_power.csv"]
 ```
 
@@ -361,23 +341,23 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["disaggregate_temporal('power', sector, year)"] --> B{"cache exists?"}
-    B -- yes --> Z["Return con_disagg_temp_{year}_{sector}_power.csv"]
-    B -- no --> C["disagg_applications_efficiency_factor(sector, 'power', year)"]
-    C --> D["get_consumption_data_per_indsutry_sector_energy_carrier(...)"]
-    D --> E["get_consumption_data(...)"]
-    C --> F["dissaggregate_for_applications(...)"]
-    F --> G["get_application_dissaggregation_factors(...)"]
-    C --> H["apply_efficiency_factor(...)"]
+    A["disaggregate_temporal()<br/>'power', sector, year"] --> B{"cache hit?"}
+    B -- yes --> Z["return<br/>con_disagg_temp_<br/>{year}_{sector}_power.csv"]
+    B -- no --> C["disagg_applications_<br/>efficiency_factor()"]
+    C --> D["get_consumption_data_per_<br/>industry_sector_energy_carrier()"]
+    D --> E["get_consumption_data()"]
+    C --> F["dissaggregate_for_<br/>applications()"]
+    F --> G["get_application_<br/>dissaggregation_factors()"]
+    C --> H["apply_efficiency_factor()"]
     A --> I["aggregate applications by WZ"]
-    I --> J{"sector"}
-    J -- industry --> K["disaggregate_temporal_industry(low=0.5)"]
-    K --> L["get_shift_load_profiles_by_year(year)"]
-    L --> M["get_shift_load_profiles_by_state_and_year(state)"]
-    J -- cts --> N["disaggregate_temporal_power_CTS"]
+    I --> J{"sector?"}
+    J -- industry --> K["disaggregate_temporal_<br/>industry(low=0.5)"]
+    K --> L["get_shift_load_profiles_<br/>by_year(year)"]
+    L --> M["get_shift_load_profiles_<br/>by_state_and_year(state)"]
+    J -- cts --> N["disaggregate_temporal_<br/>power_CTS"]
     N --> O["get_CTS_power_slp(state, year)"]
     O --> P["load_power_load_profile(profile)"]
-    K --> Q["sanity: sum preserved, no NaN"]
+    K --> Q["sanity: sum preserved,<br/>no NaN"]
     N --> Q
     Q --> R["cache temporal CSV"]
 ```
