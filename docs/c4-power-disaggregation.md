@@ -177,6 +177,87 @@ Both `pipe_consumption` and `pipe_applications` read/write caches; the diagram r
 - **Industry, non-energy-intensive branches**: employee distribution with the same specific-consumption floor.
 - **Self-generation**: included for power by default (`self_generation=True`); the flag only has a fully implemented effect for power/industry.
 
+#### 3.1.1 Industry spatial disaggregation — algorithm flow
+
+Industry is the **only** sector calibrated against [JEVI district totals](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district). The flow below traces the actual call path `get_consumption_data` → `get_consumption_data_historical_and_future` → `calculate_iteratively_industry_regional_consumption` in `src/data_processing/consumption.py`.
+
+```mermaid
+flowchart TD
+    subgraph IN["Inputs"]
+        UGR["UGR national<br/>48 ranges × power/gas/petrol"]
+        AD["Activity drivers<br/>(year > 2020)"]
+        EMP["Employees<br/>88 WZ × 400 districts"]
+        JEVI["JEVI district totals<br/>400 districts, 2003–2017 clamped"]
+        DEC["Gas natural-share +<br/>self-generation factors"]
+    end
+
+    UGR --> AD --> R1["resolve 48 ranges → 88 WZ<br/>employee-share split"]
+    EMP --> R1
+    R1 --> SG["enrich self-generation<br/>power_incl/no_selfgen, gas_incl"]
+    DEC --> SG
+    SG --> SPEC["specific consumption<br/>spez(wz) = UGR(wz) / employees(wz)"]
+    SPEC --> SPLIT{"energy-intensive<br/>branch? (power: 24 WZ)"}
+
+    SPLIT -- "no (e.g. WZ 21,26,30,31,32)" --> UNIF["keep uniform spez<br/>+ floor 10 MWh/employee"]
+    SPLIT -- yes --> OUTER["outer loop ×8:<br/>match JEVI district totals"]
+    OUTER --> FJ["factor = JEVI / model where<br/>|norm. rel. error| > 0.1"]
+    FJ --> FL["floor spez ≥ 10 MWh/employee"]
+    FL --> INNER["inner loop ×9:<br/>match UGR sector totals"]
+    INNER --> FW["factor = UGR / model where<br/>|norm. rel. error| > 0.01"]
+    FW --> CONV{"all factors = 1<br/>or iteration cap?"}
+    CONV -- no --> OUTER
+    CONV -- yes --> ABS
+    UNIF --> ABS["absolute(wz,region) =<br/>spez(wz,region) × employees(wz,region)"]
+    ABS --> OUT["industry WZ 5–33 × 400 districts<br/>power, gas, petrol"]
+    OUT --> VAL["validate: UGR total ±1 %, no NaN"]
+    VAL --> CACHE[("cache con_{year}_power.csv")]
+```
+
+| Step | Code | Detail |
+|---|---|---|
+| National baseline | `get_ugr_data_ranges` | 48 production ranges × 3 carriers, TJ→MWh (the code comment flags a GWh scaling). |
+| Projection | `apply_activity_driver` | Only when `year > 2020`; the last UGR year (2020) is the base. |
+| Range→WZ | `resolve_ugr_industry_sector_ranges_by_employees` | Employee share inside each range; equal split if the range has zero employees. |
+| Self-generation | `calculate_self_generation` | Builds `power_self_generation`, `power_no_selfgen`, `gas_only_selfgen`, `factor_gas_no_selfgen`. |
+| District targets | `get_regional_energy_consumption` | JEVI `power`/`gas` per district; petrol = JEVI `total` × (UGR petrol total / JEVI total). |
+| Energy-intensive split | `calculate_iteratively_industry_regional_consumption` | Power: `[5–20,22–25,27,28,29,33]`; gas/petrol: `[5–25,30]`. |
+| Calibration loops | same function | 8 outer × up to 9 inner iterations, floor 10 MWh/employee, Wolfsburg (`3103`) forced to the national average. |
+| Validation | same function | UGR totals preserved within `rtol=0.01`; no NaN. |
+
+Non-energy-intensive industry branches (and any branch absent from the intensive lists) keep the uniform national specific consumption, so they reduce to employee-share allocation inside the industry subset.
+
+#### 3.1.2 CTS spatial disaggregation — algorithm flow
+
+CTS has **no** district calibration target; it is pure employee-share allocation. In code the 58 CTS branches are still carried through `calculate_iteratively_industry_regional_consumption`, but none appear in the energy-intensive branch lists, so their specific consumption is never adjusted.
+
+```mermaid
+flowchart TD
+    subgraph INS["Inputs"]
+        UGRS["UGR national<br/>48 ranges × power/gas/petrol"]
+        EMPS["Employees<br/>88 WZ × 400 districts"]
+    end
+
+    UGRS --> R2["resolve 48 ranges → 88 WZ<br/>employee-share split"]
+    EMPS --> R2
+    R2 --> SG2["enrich self-generation<br/>power_incl/no_selfgen, gas_incl"]
+    SG2 --> FILT["filter CTS branches<br/>58 WZ from dict_cts_or_industry_per_industry_sector()"]
+    FILT --> SPEC2["specific consumption<br/>spez(wz) = UGR(wz) / employees(wz)"]
+    SPEC2 --> UNIF2["no JEVI calibration:<br/>spez held constant across all districts"]
+    UNIF2 --> ABS2["absolute(wz,region) =<br/>spez(wz) × employees(wz,region)"]
+    ABS2 --> OUT2["CTS WZ × 400 districts<br/>power, gas, petrol"]
+    OUT2 --> VAL2["validate: UGR total ±1 %, no NaN"]
+    VAL2 --> CACHE2[("cache con_{year}_power.csv")]
+```
+
+| Step | Code | Detail |
+|---|---|---|
+| CTS branch set | `dict_cts_or_industry_per_industry_sector()['cts']` | 58 WZ: `[1,2,3,36–39,41–43,45–47,49–52,…]`; WZ 35 belongs to neither sector. |
+| Allocation key | `calculate_iteratively_industry_regional_consumption` | Only the employees matrix `employees(wz, region)` is applied; no JEVI input is used for these rows. |
+| Per-district value | same function | `consumption(wz, region) = UGR(wz) × employees(wz, region) / employees(wz)`, i.e. the employee share times the national WZ total. |
+| Validation | same function | UGR totals preserved within `rtol=0.01`; no NaN before caching. |
+
+Consequently a whole 88-WZ × 400-district matrix is produced in one pass (industry and CTS rows together) and cached as `con_{year}_{energy_carrier}.csv`; the sector split happens later via `filter_consumption_data_per_cts_or_industry`.
+
 ### 3.2 Spatial disaggregation (private households)
 
 ```mermaid
