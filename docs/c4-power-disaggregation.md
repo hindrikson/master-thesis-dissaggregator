@@ -174,7 +174,7 @@ Both `pipe_consumption` and `pipe_applications` read/write caches; the diagram r
 
 - **CTS**: `consumption_cts(wz, region) = consumption_cts(wz) × employees(wz, region) / employees(wz, total)`, i.e. employee-share allocation.
 - **Industry, energy-intensive branches**: iterative adjustment of specific consumption (MWh/employee) until both the UGR sector total and the [JEVI district total](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) are met within tolerance (outer loop `rtol=0.01` at the end; inner loops stop at normalized relative error thresholds of 0.1 and 0.01).
-- **Industry, non-energy-intensive branches**: employee distribution with the same specific-consumption floor.
+- **Industry, non-energy-intensive branches**: employee distribution at the uniform national specific consumption; unlike the energy-intensive branches, these are **not** fitted to [JEVI](power-input-data-inventory.md#22-table-15--jevi-manufacturing-energy-use-by-district) and are **not** subject to the 10 MWh/employee floor.
 - **Self-generation**: included for power by default (`self_generation=True`); the flag only has a fully implemented effect for power/industry.
 
 #### 3.1.1 Industry spatial disaggregation — algorithm flow
@@ -198,7 +198,7 @@ flowchart TD
     SG --> SPEC["specific consumption<br/>spez(wz) = UGR(wz) / employees(wz)"]
     SPEC --> SPLIT{"energy-intensive<br/>branch? (power: 24 WZ)"}
 
-    SPLIT -- "no (e.g. WZ 21,26,30,31,32)" --> UNIF["keep uniform spez<br/>+ floor 10 MWh/employee"]
+    SPLIT -- "no (e.g. WZ 21,26,30,31,32)" --> UNIF["keep uniform spez<br/>(no JEVI fit, no floor)"]
     SPLIT -- yes --> OUTER["outer loop ×8:<br/>match JEVI district totals"]
     OUTER --> FJ["factor = JEVI / model where<br/>|norm. rel. error| > 0.1"]
     FJ --> FL["floor spez ≥ 10 MWh/employee"]
@@ -225,6 +225,8 @@ flowchart TD
 | Validation | same function | UGR totals preserved within `rtol=0.01`; no NaN. |
 
 Non-energy-intensive industry branches (and any branch absent from the intensive lists) keep the uniform national specific consumption, so they reduce to employee-share allocation inside the industry subset.
+
+> **Code-path note:** `get_consumption_data_historical_and_future` calls `calculate_iteratively_industry_regional_consumption` **once with all 88 WZ** (not a pre-filtered industry subset); the sector split is applied only downstream by `filter_consumption_data_per_cts_or_industry`. The alternative `calculate_regional_energy_consumption`, which *does* split CTS/industry explicitly, is currently unused (dead code).
 
 #### 3.1.2 CTS spatial disaggregation — algorithm flow
 
