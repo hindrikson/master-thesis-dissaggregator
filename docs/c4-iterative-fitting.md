@@ -33,20 +33,20 @@ Source: `src/data_processing/consumption.py:634-1211`, called from `src/pipeline
 C4Context
     title System Context — Iterative industry fitting
 
-    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Person(analyst, "Analyst", "Runs the pipeline")
-    System(fit, "Iterative fitting", "Reconciles branch and district totals")
-    System_Ext(ugr, "GENESIS UGR", "Branch totals")
-    System_Ext(jevi, "OpenFFE JEVI (15)", "District totals")
-    System_Ext(emp, "OpenFFE employees (18/27)", "Branch × district key")
-    SystemDb(cache, "Data store", "Caches and outputs")
+    Person(analyst, "Analyst / model user", "Runs the consumption pipeline")
+    System(fit, "Iterative fitting", "Reconciles national branch totals with district totals")
+    System_Ext(ugr, "GENESIS UGR", "National power/gas/petrol per WZ")
+    System_Ext(jevi, "OpenFFE JEVI (id 15)", "Industry power/gas per district")
+    System_Ext(emp, "OpenFFE employees (id 18/27)", "Employees per WZ and district")
+    SystemDb(cache, "Model data store", "Input caches and con_{year}_{carrier}.csv")
 
-    Rel(analyst, fit, "runs")
-    Rel(fit, ugr, "branch margin")
-    Rel(fit, jevi, "district margin")
-    Rel(fit, emp, "allocation key")
-    Rel(fit, cache, "reads/writes")
+    Rel(analyst, fit, "invokes via pipeline")
+    Rel(fit, ugr, "reads branch margin")
+    Rel(fit, jevi, "reads district margin")
+    Rel(fit, emp, "reads allocation key")
+    Rel(fit, cache, "reads inputs / writes result")
 ```
 
 ### 1.2 Actors and external systems
@@ -72,26 +72,26 @@ C4Context
 C4Container
     title Container view — Where the fitting sits
 
-    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Person(analyst, "Analyst", "Runs pipelines")
+    Person(analyst, "Analyst / model user", "Runs pipelines")
 
     Container_Boundary(repo, "Repository") {
-        Container(entry, "Entry points", "Python", "Scripts, notebooks")
-        Container(pipeline, "Pipeline", "Python", "get_consumption_data")
-        Container(processing, "Data processing", "Python", "Iterative fitting")
-        Container(access, "Data access", "Python", "UGR, JEVI, employees")
-        Container(config, "Configuration", "YAML", "Year bounds, paths")
+        Container(entry, "Entry points", "Python", "Scripts and notebooks")
+        Container(pipeline, "Pipeline layer", "Python", "get_consumption_data, caching")
+        Container(processing, "Data processing", "Python", "calculate_iteratively_industry_regional_consumption")
+        Container(access, "Data access", "Python", "UGR, JEVI and employee loaders")
+        Container(config, "Configuration", "YAML + Python", "Year bounds, paths, mappings")
     }
 
-    ContainerDb(stores, "Data store", "CSV / JSON", "Inputs, cache, outputs")
+    ContainerDb(stores, "Data store", "CSV / JSON", "Raw inputs, API cache, outputs")
 
     Rel(analyst, entry, "runs")
     Rel(entry, pipeline, "calls")
-    Rel(pipeline, processing, "fits")
-    Rel(processing, access, "loads")
-    Rel(processing, config, "reads")
-    Rel(pipeline, stores, "caches")
+    Rel(pipeline, processing, "calls fitting")
+    Rel(processing, access, "loads inputs")
+    Rel(processing, config, "reads bounds")
+    Rel(pipeline, stores, "reads/writes caches")
     Rel(access, stores, "reads")
 ```
 
@@ -119,53 +119,40 @@ C4Container
 
 ## 3. Level 3 — Component
 
-### 3.1 Component diagrams
-
-The component view is split into two smaller diagrams so relation labels do not overlap: initialisation (runs once) and the iteration loop (repeats). The exact inner order is in the Level 4 flowchart.
-
-#### 3.1.1 Initialisation
+### 3.1 Component diagram
 
 ```mermaid
 C4Component
-    title Component view — Initialisation
+    title Component view — Inside the iterative fitting
 
     UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
 
-    Container_Boundary(initb, "Initialisation") {
-        Component(prep, "Input preparation", "Python", "UGR totals, JEVI target, employees")
-        Component(intsel, "Intensive selector", "Python", "24 power branches")
-        Component(init, "Initialiser", "Python", "spez = UGR / Σ employees")
+    Container_Boundary(alg, "calculate_iteratively_industry_regional_consumption") {
+        Component(prep, "Input preparation", "Python", "Builds JEVI targets, employee matrix, UGR aggregates")
+        Component(intsel, "Intensive selector", "Python", "Picks 24 power branches (gas/petrol: own lists)")
+        Component(init, "Initialiser", "Python", "spez = UGR / Σ employees; X = spez × employees")
+        Component(dist, "District sweep", "Python", "Scales columns toward JEVI district totals")
+        Component(branch, "Branch sweep", "Python", "Scales rows toward UGR branch totals")
+        Component(floor, "Specific-consumption floor", "Python", "Clamps spez ≥ 10 MWh/employee")
+        Component(ctrl, "Iteration controller", "Python", "8 outer × up to 9 inner passes")
+        Component(asm, "Assembler", "Python", "Writes fitted spez back; total = spez × employees")
+        Component(val, "Validator", "Python", "No NaN; UGR total within 1%")
     }
 
-    ComponentDb(stores, "Inputs", "CSV / JSON", "UGR, JEVI, employees")
+    ContainerDb(stores, "Inputs and caches", "CSV / JSON", "UGR, JEVI, employees")
 
-    Rel(stores, prep, "reads")
-    Rel(prep, intsel, "branch totals")
-    Rel(intsel, init, "selected WZ")
-    Rel(prep, init, "spez, employees")
-```
-
-#### 3.1.2 Iteration loop
-
-```mermaid
-C4Component
-    title Component view — Iteration loop
-
-    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
-
-    Container_Boundary(loopb, "Iteration loop") {
-        Component(ctrl, "Controller", "Python", "8 outer × up to 9 inner")
-        Component(dist, "District sweep", "Python", "Columns to JEVI; floor ≥ 10")
-        Component(branch, "Branch sweep", "Python", "Rows to UGR; floor ≥ 10")
-        Component(asm, "Assembler", "Python", "spez × employees")
-        Component(val, "Validator", "Python", "No NaN; UGR total ±1%")
-    }
-
-    Rel(ctrl, dist, "district pass")
-    Rel(dist, branch, "scaled spez")
-    Rel(branch, ctrl, "row residual")
-    Rel(ctrl, asm, "done / capped")
-    Rel(asm, val, "88 × 400")
+    Rel(prep, stores, "reads")
+    Rel(intsel, prep, "uses targets")
+    Rel(init, intsel, "selected branches")
+    Rel(init, prep, "spez, employees")
+    Rel(ctrl, init, "starts loop")
+    Rel(ctrl, dist, "district sweep")
+    Rel(dist, floor, "clamp")
+    Rel(floor, branch, "renormalised spez")
+    Rel(branch, floor, "clamp")
+    Rel(branch, ctrl, "row residual / factors")
+    Rel(ctrl, asm, "converged or capped")
+    Rel(asm, val, "88 × 400 matrices")
 ```
 
 ### 3.2 Component responsibilities
@@ -220,36 +207,36 @@ so the row margin is exact at the start; the district margin is not.
 
 ```mermaid
 flowchart TD
-    A["Inputs<br/>UGR, JEVI, employees"] --> B["spez = UGR / Σ employees"]
-    B --> C["Replicate spez<br/>to all districts"]
-    C --> D["X = employees × spez"]
-    D --> E["Select 24 intensive WZ"]
-    E --> F["target = JEVI<br/>− non-intensive estimate"]
-    F --> G{"outer &lt; 8?"}
+    A["Inputs<br/>UGR per WZ, JEVI per district, employees 88×400"] --> B["spez(wz) = UGR(wz) / Σ_r employees(wz,r)"]
+    B --> C["Replicate: spez_lk(wz,r) = spez(wz)"]
+    C --> D["X(wz,r) = employees(wz,r) × spez_lk(wz,r)"]
+    D --> E["Select intensive branches (power: 24 WZ)"]
+    E --> F["target(r) = JEVI(r) − non-intensive estimate"]
+    F --> G{"outer passes &lt; 8?"}
 
-    G -- "yes" --> H["District sweep"]
-    H --> I["model(r) = Σ_wz X"]
-    I --> J["f(r) = target/model<br/>if abs(err) > 0.1, else 1"]
-    J --> K{"all f(r) = 1?"}
+    G -- "yes" --> H["District sweep (i = 0)"]
+    H --> I["model(r) = Σ_wz X(wz,r)"]
+    I --> J["f(r) = target(r)/model(r)<br/>where abs(norm. err) > 0.1, else 1"]
+    J --> K{"all f(r) = 1?<br/>(code checks Σf = 401)"}
     K -- "yes" --> P0
     K -- "no" --> L{"i &lt; 10?"}
-    L -- "yes" --> M["scale columns<br/>floor ≥ 10<br/>renormalise"]
+    L -- "yes" --> M["spez *= f(r)<br/>floor spez ≥ 10<br/>renormalise to Σtarget<br/>X = employees × spez"]
     M --> I
-    L -- "no" --> P0["Branch sweep"]
+    L -- "no" --> P0["Branch sweep (k = 0)"]
 
-    P0 --> Q["model(wz) = Σ_r X"]
-    Q --> R["g(wz) = UGR/model<br/>if abs(err) > 0.01, else 1"]
+    P0 --> Q["model(wz) = Σ_r X(wz,r)"]
+    Q --> R["g(wz) = UGR(wz)/model(wz)<br/>where abs(norm. err) > 0.01, else 1"]
     R --> S{"all g(wz) = 1?"}
     S -- "yes" --> V["next outer pass"]
     S -- "no" --> T{"k &lt; 10?"}
-    T -- "yes" --> U["scale rows<br/>floor ≥ 10"]
+    T -- "yes" --> U["spez *= g(wz)<br/>floor spez ≥ 10<br/>X = employees × spez"]
     U --> Q
     T -- "no" --> V
 
     V --> G
-    G -- "no" --> W["Write fitted spez<br/>into 88×400"]
-    W --> X2["total = spez × employees"]
-    X2 --> Y["Validate: no NaN<br/>UGR total ±1%"]
+    G -- "no" --> W["Write fitted spez into the 88×400 matrix"]
+    W --> X2["total(wz,r) = spez_lk(wz,r) × employees(wz,r)"]
+    X2 --> Y["Validate: no NaN<br/>collapsed UGR total within ±1%"]
 ```
 
 ### 4.2 Pass order (power block, `et == 2`)
